@@ -429,6 +429,84 @@ describe('evaluateAssignment — スコアリングルール', () => {
     const ids = rules.map(r => r.ruleId)
     expect(ids).toContain('SAME_COLUMN_TABOO')
   })
+
+  it('NEIGHBOR_EMPTY: 中間 (id=2) で id=0 が占有、id=1/id=3 が空 → NEIGHBOR_EMPTY のみ +5', () => {
+    urinals[0].state = 'OCCUPIED'
+    urinals[0].occupantId = 99
+    const { rules, scoreDelta } = evaluateAssignment(2, urinals)
+    const ids = rules.map(r => r.ruleId)
+    expect(ids).toContain('NEIGHBOR_EMPTY')
+    expect(ids).not.toContain('NO_NEIGHBOR')
+    expect(ids).not.toContain('SAME_COLUMN_TABOO')
+    expect(scoreDelta).toBe(5)
+  })
+
+  it('NEIGHBOR_EMPTY: id=1 割当で id=3 が占有 (右側 distance=2) → NEIGHBOR_EMPTY', () => {
+    urinals[3].state = 'OCCUPIED'
+    urinals[3].occupantId = 99
+    const { rules, scoreDelta } = evaluateAssignment(1, urinals)
+    const ids = rules.map(r => r.ruleId)
+    expect(ids).toContain('NEIGHBOR_EMPTY')
+    expect(ids).not.toContain('NO_NEIGHBOR')
+    expect(ids).not.toContain('SAME_COLUMN_TABOO')
+    expect(scoreDelta).toBe(5)
+  })
+
+  it('NEIGHBOR_EMPTY: 端 (id=0) で id=2 が占有 → END_URINAL + NEIGHBOR_EMPTY = +15', () => {
+    urinals[2].state = 'OCCUPIED'
+    urinals[2].occupantId = 99
+    const { rules, scoreDelta } = evaluateAssignment(0, urinals)
+    const ids = rules.map(r => r.ruleId)
+    expect(ids).toContain('END_URINAL')
+    expect(ids).toContain('NEIGHBOR_EMPTY')
+    expect(ids).not.toContain('NO_NEIGHBOR')
+    expect(scoreDelta).toBe(15)
+  })
+
+  it('NEIGHBOR_EMPTY 優先順位: distance=1 が占有されていれば反対側の distance=2 占有でも SAME_COLUMN_TABOO', () => {
+    // id=1 割当: 左 distance=1 (id=0) が占有、右 distance=2 (id=3) も占有。
+    urinals[0].state = 'OCCUPIED'
+    urinals[0].occupantId = 99
+    urinals[3].state = 'OCCUPIED'
+    urinals[3].occupantId = 100
+    const { rules, scoreDelta } = evaluateAssignment(1, urinals)
+    const ids = rules.map(r => r.ruleId)
+    expect(ids).toContain('SAME_COLUMN_TABOO')
+    expect(ids).not.toContain('NEIGHBOR_EMPTY')
+    expect(scoreDelta).toBe(-15)
+  })
+
+  it('NEIGHBOR_EMPTY: 両側が条件を満たしても適用は1回だけ (5台構成)', () => {
+    const five: Urinal[] = [0, 1, 2, 3, 4].map(i => ({
+      id: i,
+      x: i * 56,
+      y: 0,
+      width: 44,
+      height: 60,
+      state: 'EMPTY' as const,
+      occupantId: null,
+    }))
+    five[0].state = 'OCCUPIED'
+    five[0].occupantId = 99
+    five[4].state = 'OCCUPIED'
+    five[4].occupantId = 100
+    const { rules, scoreDelta } = evaluateAssignment(2, five)
+    const neighborEmptyRules = rules.filter(r => r.ruleId === 'NEIGHBOR_EMPTY')
+    expect(neighborEmptyRules).toHaveLength(1)
+    expect(scoreDelta).toBe(5)
+  })
+
+  it('NEIGHBOR_EMPTY: GROUP でも適用される (免除はタブーペナルティのみ)', () => {
+    urinals[0].state = 'OCCUPIED'
+    urinals[0].occupantId = 99
+    const groupChar = { type: 'GROUP' } as Char
+    const { rules, scoreDelta } = evaluateAssignment(2, urinals, groupChar)
+    const ids = rules.map(r => r.ruleId)
+    expect(ids).toContain('NEIGHBOR_EMPTY')
+    expect(ids).not.toContain('NO_NEIGHBOR')
+    expect(ids).not.toContain('SAME_COLUMN_TABOO')
+    expect(scoreDelta).toBe(5)
+  })
 })
 
 // ---------------------------------------------------------------------------

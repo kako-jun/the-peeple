@@ -15,10 +15,6 @@ const RULES: Record<
     description: '端の便器を選んだ: +10',
     shortLabel: '端の便器',
   },
-  /**
-   * @future 便器5台以上構成（Issue #32）で有効化予定。
-   * 現在の4台構成では到達不能（SAME_COLUMN_TABOO が先に評価されるため）。
-   */
   NEIGHBOR_EMPTY: {
     score: 5,
     description: '隣を1つ空けて使用: +5',
@@ -85,16 +81,35 @@ export function evaluateAssignment(
     return { scoreDelta: total, rules: applied }
   }
 
+  // 2つ隣 (distance=2) を取得。NEIGHBOR_EMPTY 判定用。
+  const left2 = urinals.find(u => u.id === urinalId - 2)
+  const right2 = urinals.find(u => u.id === urinalId + 2)
+  const left2Occupied = left2?.state === 'OCCUPIED'
+  const right2Occupied = right2?.state === 'OCCUPIED'
+
+  // NEIGHBOR_EMPTY: 片側で distance=1 が空で distance=2 が占有されている。
+  // 両側が条件を満たしても適用は1回だけ。
+  const neighborEmpty =
+    (!leftOccupied && left2Occupied) || (!rightOccupied && right2Occupied)
+
   // 隣が誰もいない状態。
   const noNeighbor = !leftOccupied && !rightOccupied
   if (noNeighbor) {
-    const r = applyRule('NO_NEIGHBOR', urinalId)
-    applied.push(r)
-    total += r.scoreDelta
+    // distance=1 が両側とも空でも、distance=2 に人がいれば
+    // 完全孤立ではないので NEIGHBOR_EMPTY を NO_NEIGHBOR の代わりに適用する。
+    // ポジティブルールなので GROUP でも適用される。
+    if (neighborEmpty) {
+      const r = applyRule('NEIGHBOR_EMPTY', urinalId)
+      applied.push(r)
+      total += r.scoreDelta
+    } else {
+      const r = applyRule('NO_NEIGHBOR', urinalId)
+      applied.push(r)
+      total += r.scoreDelta
+    }
   } else {
-    // 直接隣（distance=1）に人がいる = タブー。
-    // NEIGHBOR_EMPTY は「1つ空けた (distance ≥ 2)」が理想だが
-    // 4台構成では両隣が必ず distance=1 のため適用対象なし。
+    // 直接隣（distance=1）に人がいる場合はそちらが優先され、
+    // 反対側で distance=2 が占有されていても NEIGHBOR_EMPTY は適用しない。
     // 直接隣接ペナルティとして SAME_COLUMN_TABOO を適用する。
     // ただし GROUP タイプは団体客なので隣接ペナルティを免除する。
     if (char?.type !== 'GROUP') {
