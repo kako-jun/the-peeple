@@ -116,6 +116,9 @@ function moveAlongPath(char: Char, deltaMS: number): boolean {
       char.y = wp.y
       char.path.shift()
       budget -= d
+      // 浮動小数の残差 (1e-13 px オーダー) が次の区間へ漏れて
+      // 見かけ上の斜め移動にならないよう、微小な残量は捨てる。
+      if (budget < 1e-9) budget = 0
     } else {
       char.x += Math.sign(dx) * budget
       char.y += Math.sign(dy) * budget
