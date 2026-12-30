@@ -472,6 +472,18 @@ describe('グリッド移動 (#51)', () => {
   const onCellCenter = (v: number): boolean =>
     ((v % CELL_SIZE) + CELL_SIZE) % CELL_SIZE === 0
 
+  /** グリッド線上にある (x か y のどちらかがセル境界の倍数) ことを判定する。 */
+  const onGridLine = (char: { x: number; y: number }): boolean =>
+    onCellCenter(char.x) || onCellCenter(char.y)
+
+  /** 経路の全ウェイポイントがセル中心にあることを検証する。 */
+  const expectPathOnCells = (char: Char): void => {
+    for (const wp of char.path) {
+      expect(onCellCenter(wp.x)).toBe(true)
+      expect(onCellCenter(wp.y)).toBe(true)
+    }
+  }
+
   it('cellToPx と pxToCell が往復する', () => {
     for (const [col, row] of [
       [0, 1],
@@ -531,6 +543,9 @@ describe('グリッド移動 (#51)', () => {
       const dy = char.y - prev.y
       // 1 フレームで変化するのは X か Y のどちらか一方だけ (斜め移動なし)。
       expect(dx === 0 || dy === 0).toBe(true)
+      // 位置は常時グリッド線上にあり、経路はセル中心だけを結ぶ。
+      expect(onGridLine(char)).toBe(true)
+      expectPathOnCells(char)
       prev = { x: char.x, y: char.y }
     }
     expect(char.state).toBe('QUEUING')
@@ -582,6 +597,8 @@ describe('グリッド移動 (#51)', () => {
       const dx = char.x - prev.x
       const dy = char.y - prev.y
       expect(dx === 0 || dy === 0).toBe(true)
+      expect(onGridLine(char)).toBe(true)
+      expectPathOnCells(char)
       prev = { x: char.x, y: char.y }
     }
     expect(char.state).toBe('USING')
@@ -589,13 +606,187 @@ describe('グリッド移動 (#51)', () => {
     expect(char.y).toBe(u.y - CELL_SIZE)
 
     // 使用終了 → 退室 → 画面外で削除され、便器が解放される。
+    // 退室区間も単軸移動のみであることを確認する。
     char.useTimeRemaining = 1
+    prev = { x: char.x, y: char.y }
     for (let i = 0; i < 600 && chars.length > 0; i++) {
       updateGame(chars, urinals, stats, 50)
+      const dx = char.x - prev.x
+      const dy = char.y - prev.y
+      expect(dx === 0 || dy === 0).toBe(true)
+      expect(onGridLine(char)).toBe(true)
+      prev = { x: char.x, y: char.y }
     }
     expect(chars).toHaveLength(0)
     expect(urinals[2].state).toBe('EMPTY')
     // 割当スコア (NO_NEIGHBOR +20) + 正常退室 (+1)。
     expect(stats.score).toBe(21)
+  })
+
+  /** a をスポーンして待機列に入れ、続いて b をスポーンして列に入れる。 */
+  const queueTwo = (): {
+    chars: Char[]
+    urinals: Urinal[]
+    stats: ReturnType<typeof createGameStats>
+    a: Char
+    b: Char
+  } => {
+    const urinals = createUrinals(960)
+    const stats = createGameStats()
+    const a = spawnChar()
+    const chars = [a]
+    for (let i = 0; i < 600 && a.state === 'ENTERING'; i++) {
+      updateGame(chars, urinals, stats, 50)
+    }
+    const b = spawnChar()
+    chars.push(b)
+    for (let i = 0; i < 600 && b.state === 'ENTERING'; i++) {
+      updateGame(chars, urinals, stats, 50)
+    }
+    return { chars, urinals, stats, a, b }
+  }
+
+  it('待機列が前進すると QUEUING の目的地が引き直され、先頭セルへ滑る', () => {
+    const { chars, urinals, stats, b } = queueTwo()
+    expect(b.x).toBe(0)
+    expect(b.y).toBe(-80)
+    // 先頭を割り当てると、次フレームで b の目的地が先頭セルへ引き直される。
+    expect(assignToUrinal(chars, urinals, stats, 0)).toBe(true)
+    updateGame(chars, urinals, stats, 50)
+    expect(b.targetX).toBe(0)
+    expect(b.targetY).toBe(-40)
+    // b は 1 セル分だけ下へ滑って先頭で止まる。
+    for (let i = 0; i < 100 && (b.x !== 0 || b.y !== -40); i++) {
+      updateGame(chars, urinals, stats, 50)
+    }
+    expect(b.y).toBe(-40)
+    expect(b.path).toHaveLength(0)
+  })
+
+  it('anger 退場は向かっているウェイポイントの行のまま退室する', () => {
+    const { chars, urinals, stats, b } = queueTwo()
+    // 先頭を割り当てて b を slot 1 → slot 0 へスライドさせる。
+    expect(assignToUrinal(chars, urinals, stats, 0)).toBe(true)
+    for (let i = 0; i < 3; i++) {
+      updateGame(chars, urinals, stats, 50)
+    }
+    // b はスライド中 (先頭セルへ向かう途中) で、まだ到着していない。
+    expect(b.state).toBe('QUEUING')
+    expect(b.y).toBeGreaterThan(-80)
+    expect(b.y).toBeLessThan(-40)
+    // スライド中に anger 満タン → 先頭ウェイポイント (0,-40) の行のまま退室。
+    b.anger = 99.999
+    updateGame(chars, urinals, stats, 50)
+    expect(b.state).toBe('LEAVING')
+    expect(b.targetX).toBe(EXIT_X)
+    expect(b.targetY).toBe(-40)
+    // (0,-40) まで進んでから左へ抜け、最終的に削除される。ミスは 1 件。
+    for (let i = 0; i < 600 && chars.includes(b); i++) {
+      updateGame(chars, urinals, stats, 50)
+      if (b.x < 0) {
+        expect(b.y).toBe(-40)
+      }
+    }
+    expect(chars.includes(b)).toBe(false)
+    expect(stats.misses).toBe(1)
+  })
+
+  it('待機列が縮むと ENTERING の目的地が新しい末尾へ引き直される', () => {
+    const urinals = createUrinals(960)
+    const stats = createGameStats()
+    const a = spawnChar()
+    const chars = [a]
+    for (let i = 0; i < 600 && a.state === 'ENTERING'; i++) {
+      updateGame(chars, urinals, stats, 50)
+    }
+    const b = spawnChar()
+    chars.push(b)
+    updateGame(chars, urinals, stats, 50)
+    // b の目的地は列の末尾 (slot 1)。
+    expect(b.targetX).toBe(0)
+    expect(b.targetY).toBe(-80)
+    // a が列を離れると、b の目的地は先頭セルへ引き直される。
+    expect(assignToUrinal(chars, urinals, stats, 0)).toBe(true)
+    updateGame(chars, urinals, stats, 50)
+    expect(b.targetY).toBe(-40)
+    for (let i = 0; i < 600 && b.state === 'ENTERING'; i++) {
+      updateGame(chars, urinals, stats, 50)
+    }
+    expect(b.state).toBe('QUEUING')
+    expect(b.x).toBe(0)
+    expect(b.y).toBe(-40)
+  })
+
+  it('同時入場した2人は列のマスへ収まる (キュー順 = 配列順)', () => {
+    const urinals = createUrinals(960)
+    const stats = createGameStats()
+    const a = spawnChar()
+    const b = spawnChar()
+    const chars = [a, b]
+    for (let i = 0; i < 1200; i++) {
+      updateGame(chars, urinals, stats, 50)
+      if (chars.every(c => c.state === 'QUEUING' && c.path.length === 0)) {
+        break
+      }
+    }
+    const queue = chars.filter(c => c.state === 'QUEUING')
+    expect(queue).toHaveLength(2)
+    queue.forEach((c, i) => {
+      const pos = queuePosition(i)
+      expect(c.x).toBe(pos.x)
+      expect(c.y).toBe(pos.y)
+    })
+  })
+
+  it('待機列のスライド中に割り当てても便器前のセルへ直交経路で到着する', () => {
+    const { chars, urinals, stats, b } = queueTwo()
+    // 先頭を割り当てて b をスライドさせ、その途中で b を割り当てる。
+    expect(assignToUrinal(chars, urinals, stats, 0)).toBe(true)
+    for (let i = 0; i < 3; i++) {
+      updateGame(chars, urinals, stats, 50)
+    }
+    expect(b.state).toBe('QUEUING')
+    expect(b.y).toBeLessThan(-40)
+    expect(assignToUrinal(chars, urinals, stats, 1)).toBe(true)
+    expect(b.state).toBe('APPROACHING')
+    const u = urinals[1]
+    expect(b.targetX).toBe(u.x)
+    expect(b.targetY).toBe(u.y - CELL_SIZE)
+    let prev = { x: b.x, y: b.y }
+    for (let i = 0; i < 600 && b.state === 'APPROACHING'; i++) {
+      updateGame(chars, urinals, stats, 50)
+      const dx = b.x - prev.x
+      const dy = b.y - prev.y
+      expect(dx === 0 || dy === 0).toBe(true)
+      expect(onGridLine(b)).toBe(true)
+      expectPathOnCells(b)
+      prev = { x: b.x, y: b.y }
+    }
+    expect(b.state).toBe('USING')
+    expect(b.x).toBe(u.x)
+    expect(b.y).toBe(u.y - CELL_SIZE)
+  })
+
+  it('大きな deltaMS ではコーナーを跨いで第2区間の途中まで進む', () => {
+    const urinals = createUrinals(960)
+    const char = spawnChar()
+    // 待機列先頭から便器 0 の前へ：縦 360px + 横 120px の経路。
+    char.x = 0
+    char.y = -40
+    char.state = 'APPROACHING'
+    char.assignedUrinalId = 0
+    setDestination(char, urinals[0].x, urinals[0].y - CELL_SIZE)
+    const chars = [char]
+    const stats = createGameStats()
+    // 4750ms = 380px 分：縦区間 (360px) を消化し、横区間を 20px 進む。
+    updateGame(chars, urinals, stats, 4750)
+    expect(char.x).toBe(-20)
+    expect(char.y).toBe(urinals[0].y - CELL_SIZE)
+    expect(char.state).toBe('APPROACHING')
+    // 残り 100px を進めると到着して USING になる。
+    updateGame(chars, urinals, stats, 2000)
+    expect(char.state).toBe('USING')
+    expect(char.x).toBe(urinals[0].x)
+    expect(char.y).toBe(urinals[0].y - CELL_SIZE)
   })
 })

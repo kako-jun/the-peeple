@@ -119,6 +119,9 @@ flowchart TD
 | `createUrinals`      | `viewH: number`                                                        | `Urinal[]`                                 | 便器4基をグリッド上に横並びで生成（44×60px、中心間隔 2セル）                    |
 | `spawnChar`          | `elapsedMs?: number, difficulty?: Difficulty`                          | `Char`                                     | 経過時間と難易度からタイプを抽選して入口座標に新規キャラを生成                  |
 | `queuePosition`      | `index: number`                                                        | `{ x: number; y: number }`                 | 待機列 index 番目のローカル座標を返す                                           |
+| `setDestination`     | `char: Char, destX: number, destY: number`                             | `void`                                     | 目的地を設定し、縦先・横後のグリッド経路（折れ点のウェイポイント列）を引き直す  |
+| `cellToPx`           | `col: number, row: number`                                             | `{ x: number; y: number }`                 | セル座標 → セル中心のピクセル座標                                               |
+| `pxToCell`           | `x: number, y: number`                                                 | `{ col: number; row: number }`             | ピクセル座標 → 最も近いセル座標                                                 |
 | `createGameStats`    | —                                                                      | `GameStats`                                | ゼロ初期化した GameStats を返す                                                 |
 | `resetCharIdCounter` | —                                                                      | `void`                                     | `nextCharId` をリセット（テスト用）                                             |
 
