@@ -3,8 +3,8 @@
  *
  * ## レイアウト (640×960、PixiJS ローカル座標: 中央 = 0,0)
  *
- * - 左上 (-160, -260) に入口。
- * - キャラが入口 → 中央待機列 (0, -40) へ歩く。
+ * - 左上 (-160, -240) に入口 (グリッド col 0 / row 1、#51)。
+ * - キャラが入口 → 中央待機列 (0, -40) へグリッド沿いに歩く。
  * - プレイヤーが便器をタップ → 先頭キャラを誘導。
  * - 便器は下部に4基横並び。
  * - 上部に HUD (時間 / スコア / ミス / 苛立ちゲージ)。
@@ -297,7 +297,8 @@ export class PlayScene extends Container {
   private buildQueueMarker(): void {
     const gfx = new Graphics()
     const x = 0
-    const yTop = -180
+    // 待機列のマス範囲 (先頭 row 6 〜 末尾 row 1) に合わせる (#51)。
+    const yTop = -240
     const yBottom = -40
     const dashLen = 6
     const dashGap = 8
@@ -318,7 +319,7 @@ export class PlayScene extends Container {
     })
     qLabel.anchor.set(0.5)
     qLabel.x = 28
-    qLabel.y = -110
+    qLabel.y = -140
     this.addChild(qLabel)
   }
 

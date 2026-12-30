@@ -1,8 +1,9 @@
 /**
- * the-peeple ゲームロジック (Issues #11-#16, #18)。
+ * the-peeple ゲームロジック (Issues #11-#16, #18, #51)。
  *
  * 純粋関数として設計し、描画から完全分離する。
  * `updateGame(chars, urinals, stats, deltaMS)` が毎フレーム呼ばれる。
+ * キャラの移動はグリッド (マス目) 沿いの直交経路のみ (DESIGN.md §4-0)。
  */
 import type {
   Char,
@@ -18,14 +19,17 @@ import { evaluateAssignment } from './scoring'
 // 定数
 // ---------------------------------------------------------------------------
 
-/** 基準移動速度 (px/ms)。speedMult で倍率調整。 */
-const BASE_WALK_SPEED = 0.08
+/** グリッドのセルサイズ (px) (#51)。セル中心は x・y ともこの倍数に置く。 */
+export const CELL_SIZE = 40
 
-/** キャラが目標に到着したと見なす距離 (px)。 */
-const ARRIVE_DIST = 4
+/**
+ * 基準移動速度 (セル/秒)。speedMult で倍率調整 (#51)。
+ * ピクセル換算は 2 × 40 = 80px/秒で、グリッド化前の 0.08px/ms と一致する。
+ */
+export const BASE_WALK_SPEED_CELLS = 2
 
-/** 退室完了と見なす X 座標 (画面左外)。 */
-const EXIT_X = -300
+/** 退室完了と見なす X 座標 (画面左端のセル中心)。 */
+export const EXIT_X = -320
 
 /** 待機列が何人を超えたらミス (行列パンク) とするか。 */
 export const QUEUE_MAX = 6
@@ -36,8 +40,8 @@ export const QUEUE_X = 0
 /** 中央待機列の先頭 Y 座標。 */
 export const QUEUE_HEAD_Y = -40
 
-/** 待機列の縦間隔 (px)。 */
-export const QUEUE_SPACING = 36
+/** 待機列の縦間隔 (px)。1 セル分。 */
+export const QUEUE_SPACING = CELL_SIZE
 
 /** 各客タイプのパラメータ。 */
 const CHAR_PARAMS: Record<
@@ -54,37 +58,80 @@ const CHAR_PARAMS: Record<
 // ユーティリティ
 // ---------------------------------------------------------------------------
 
-/** 2点間距離。 */
-function dist(ax: number, ay: number, bx: number, by: number): number {
-  const dx = bx - ax
-  const dy = by - ay
-  return Math.sqrt(dx * dx + dy * dy)
+/** セル座標 → セル中心のピクセル座標 (DESIGN.md §4-0)。 */
+export function cellToPx(col: number, row: number): { x: number; y: number } {
+  return { x: (col - 4) * CELL_SIZE, y: (row - 7) * CELL_SIZE }
+}
+
+/** ピクセル座標 → 最も近いセル座標。セル中心にある座標では正確に往復する。 */
+export function pxToCell(x: number, y: number): { col: number; row: number } {
+  return {
+    col: Math.round(x / CELL_SIZE) + 4,
+    row: Math.round(y / CELL_SIZE) + 7,
+  }
 }
 
 /**
- * キャラを目標方向へ deltaMS 分だけ進める。
- * 目標座標にスナップした場合 true を返す。
+ * キャラの目的地を設定し、グリッド経路 (ウェイポイント列) を引き直す (#51)。
+ * 経路規則は縦先・横後：まず目的地の行まで縦に進み、次に横に進む。
+ * 移動中に目的地が変わった場合は、現在向かっているウェイポイントまでは
+ * 進み、そこから新しい目的地への経路にする。
+ * destX / destY はセル中心の座標であること (呼び出し側で保証する)。
  */
-function moveToward(char: Char, deltaMS: number): boolean {
-  const speed = BASE_WALK_SPEED * char.speedMult
-  const d = dist(char.x, char.y, char.targetX, char.targetY)
-  if (d <= ARRIVE_DIST) {
-    char.x = char.targetX
-    char.y = char.targetY
-    return true
+export function setDestination(char: Char, destX: number, destY: number): void {
+  char.targetX = destX
+  char.targetY = destY
+  // 経路の起点セル：移動中なら現在の先頭ウェイポイント、それ以外は現在地。
+  const head = char.path[0]
+  const start = head ? pxToCell(head.x, head.y) : pxToCell(char.x, char.y)
+  const dest = pxToCell(destX, destY)
+  const legs: { x: number; y: number }[] = []
+  if (dest.row !== start.row) {
+    legs.push(cellToPx(start.col, dest.row))
   }
-  const step = speed * deltaMS
-  const ratio = Math.min(step / d, 1)
-  char.x += (char.targetX - char.x) * ratio
-  char.y += (char.targetY - char.y) * ratio
-  // 移動後の残距離で到着判定する（到着判定を1箇所に統一）。
-  const dAfter = dist(char.x, char.y, char.targetX, char.targetY)
-  if (dAfter <= ARRIVE_DIST) {
-    char.x = char.targetX
-    char.y = char.targetY
-    return true
+  if (dest.col !== start.col) {
+    legs.push(cellToPx(dest.col, dest.row))
   }
-  return false
+  char.path = head ? [head, ...legs] : legs
+}
+
+/**
+ * キャラを経路 (ウェイポイント列) に沿って deltaMS 分だけ進める (#51)。
+ * 移動はセルの中心同士を結ぶ直交区間だけを辿り、斜めには動かない。
+ * セル中心間を滑らかにスライドし、1 フレームで複数セル分進む場合は
+ * ウェイポイントを順に消化する。
+ * 目的地に到着したら true を返す。
+ */
+function moveAlongPath(char: Char, deltaMS: number): boolean {
+  let budget =
+    ((BASE_WALK_SPEED_CELLS * CELL_SIZE) / 1000) * char.speedMult * deltaMS
+  while (budget > 0 && char.path.length > 0) {
+    const wp = char.path[0]
+    const dx = wp.x - char.x
+    const dy = wp.y - char.y
+    // 経路区間は直交するので、進むべき距離はマンハッタン距離に等しい。
+    const d = Math.abs(dx) + Math.abs(dy)
+    if (d <= budget) {
+      char.x = wp.x
+      char.y = wp.y
+      char.path.shift()
+      budget -= d
+    } else {
+      char.x += Math.sign(dx) * budget
+      char.y += Math.sign(dy) * budget
+      budget = 0
+    }
+  }
+  return char.path.length === 0
+}
+
+/**
+ * 退室先を設定する。現在の行のまま左端の外まで進む (#51)。
+ * 移動中なら現在の先頭ウェイポイントの行を保つ。
+ */
+function setExitDestination(char: Char): void {
+  const head = char.path[0]
+  setDestination(char, EXIT_X, head ? head.y : char.y)
 }
 
 /** 待機列の位置を計算する (index 番目のキャラの座標)。 */
@@ -118,10 +165,23 @@ export function updateGame(
   // 待機列インデックス (QUEUING キャラ順序維持)。
   const queueChars = chars.filter(c => c.state === 'QUEUING')
 
+  // ENTERING キャラの目的地は「現在の待機列の末尾のマス」(#51)。
+  // 列の長さが変わったら目的地を引き直す。同時に複数人が入場中の場合は
+  // 入場順に末尾の後ろへ並ぶ。
+  let enteringIdx = 0
+  for (const char of chars) {
+    if (char.state !== 'ENTERING') continue
+    const pos = queuePosition(queueChars.length + enteringIdx)
+    enteringIdx++
+    if (char.targetX !== pos.x || char.targetY !== pos.y) {
+      setDestination(char, pos.x, pos.y)
+    }
+  }
+
   for (const char of chars) {
     switch (char.state as CharState) {
       case 'ENTERING': {
-        const arrived = moveToward(char, deltaMS)
+        const arrived = moveAlongPath(char, deltaMS)
         if (arrived) {
           // 行列パンク判定。
           if (queueChars.length >= QUEUE_MAX) {
@@ -129,23 +189,17 @@ export function updateGame(
             missCount++
             char.quitByMiss = true
             char.state = 'LEAVING'
-            char.targetX = EXIT_X
-            char.targetY = char.y
+            setExitDestination(char)
           } else {
+            // 目的地のマスがそのまま自分の待機位置になる。
             char.state = 'QUEUING'
-            const idx = queueChars.length
             queueChars.push(char)
-            const pos = queuePosition(idx)
-            char.x = pos.x
-            char.y = pos.y
-            char.targetX = pos.x
-            char.targetY = pos.y
           }
         }
         break
       }
       case 'QUEUING': {
-        moveToward(char, deltaMS)
+        moveAlongPath(char, deltaMS)
         // 苛立ちゲージ更新。
         char.anger = Math.min(100, char.anger + char.angerRate * deltaMS)
         if (char.anger >= 100) {
@@ -153,14 +207,13 @@ export function updateGame(
           missCount++
           char.quitByMiss = true
           char.state = 'LEAVING'
-          char.targetX = EXIT_X
-          char.targetY = char.y
+          setExitDestination(char)
           // 便器の割当はない (QUEUING 中) ので解放不要。
         }
         break
       }
       case 'APPROACHING': {
-        const arrived = moveToward(char, deltaMS)
+        const arrived = moveAlongPath(char, deltaMS)
         if (arrived && char.assignedUrinalId !== null) {
           char.state = 'USING'
         }
@@ -170,8 +223,7 @@ export function updateGame(
         char.useTimeRemaining -= deltaMS
         if (char.useTimeRemaining <= 0) {
           char.state = 'LEAVING'
-          char.targetX = EXIT_X
-          char.targetY = char.y
+          setExitDestination(char)
           // 便器を解放。
           if (char.assignedUrinalId !== null) {
             const u = urinals.find(u => u.id === char.assignedUrinalId)
@@ -185,7 +237,7 @@ export function updateGame(
         break
       }
       case 'LEAVING': {
-        const exited = moveToward(char, deltaMS)
+        const exited = moveAlongPath(char, deltaMS)
         if (exited) {
           // 正常退室のみスコア加算 (anger 退場・パンク退場は scoreDelta なし)。
           if (!char.quitByMiss) {
@@ -208,8 +260,9 @@ export function updateGame(
   const updatedQueue = chars.filter(c => c.state === 'QUEUING')
   updatedQueue.forEach((c, i) => {
     const pos = queuePosition(i)
-    c.targetX = pos.x
-    c.targetY = pos.y
+    if (c.targetX !== pos.x || c.targetY !== pos.y) {
+      setDestination(c, pos.x, pos.y)
+    }
   })
 
   // 苛立ち最大値を更新。
@@ -254,8 +307,8 @@ export function assignToUrinal(
 
   char.state = 'APPROACHING'
   char.assignedUrinalId = urinalId
-  char.targetX = urinal.x
-  char.targetY = urinal.y - urinal.height / 2 - 16
+  // 便器前 = 便器と同じ列の 1 セル上 (セル中心) (#51)。
+  setDestination(char, urinal.x, urinal.y - CELL_SIZE)
   urinal.state = 'OCCUPIED'
   urinal.occupantId = char.id
 
@@ -271,19 +324,23 @@ export function assignToUrinal(
 // 便器生成
 // ---------------------------------------------------------------------------
 
-/** 便器4基を下部横並びで生成。 */
+/**
+ * 便器4基を下部横並びで生成 (#51)。
+ * 中心はグリッドのセル中心に置く：列は 1 セルおき (col 1 / 3 / 5 / 7)、
+ * 行は従来の配置高さに最も近いセル中心へ揃える。
+ */
 export function createUrinals(viewH: number): Urinal[] {
   const count = 4
   const uW = 44
   const uH = 60
-  const gap = 12
-  const totalW = count * uW + (count - 1) * gap
-  const startX = -totalW / 2 + uW / 2
-  const y = viewH / 2 - 80 - uH / 2
+  const firstCol = 1
+  const colStep = 2
+  const rawY = viewH / 2 - 80 - uH / 2
+  const y = Math.round(rawY / CELL_SIZE) * CELL_SIZE
 
   return Array.from({ length: count }, (_, i) => ({
     id: i,
-    x: startX + i * (uW + gap),
+    x: (firstCol + i * colStep - 4) * CELL_SIZE,
     y,
     width: uW,
     height: uH,
@@ -303,9 +360,9 @@ export function createUrinals(viewH: number): Urinal[] {
  */
 let nextCharId = 0
 
-/** 入口位置 (PlayScene ローカル、中央原点)。左上。 */
+/** 入口位置 (PlayScene ローカル、中央原点)。左上、セル col 0 / row 1 (#51)。 */
 export const ENTRANCE_X = -160
-export const ENTRANCE_Y = -260
+export const ENTRANCE_Y = -240
 
 /**
  * 経過時間に応じた客タイプ抽選 (時間経過でバリエーション増加)。
@@ -362,8 +419,11 @@ export function spawnChar(
     type,
     x: ENTRANCE_X,
     y: ENTRANCE_Y,
-    targetX: QUEUE_X,
-    targetY: QUEUE_HEAD_Y,
+    // 目的地は現在地 (入口) で初期化する。updateGame が毎フレーム
+    // 待機列の末尾のマスへ引き直すので、初回フレームで経路が組まれる。
+    targetX: ENTRANCE_X,
+    targetY: ENTRANCE_Y,
+    path: [],
     state: 'ENTERING',
     assignedUrinalId: null,
     useTimeRemaining: useDuration,

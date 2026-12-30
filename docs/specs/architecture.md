@@ -116,22 +116,36 @@ flowchart TD
 | -------------------- | ---------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
 | `updateGame`         | `chars: Char[], urinals: Urinal[], stats: GameStats, deltaMS: number`  | `{ scoreGain: number; missCount: number }` | 1 フレーム分の状態遷移・怒り蓄積・退室処理。stats を直接書き換える              |
 | `assignToUrinal`     | `chars: Char[], urinals: Urinal[], stats: GameStats, urinalId: number` | `boolean`                                  | 待機列先頭キャラを指定便器に割り当て、心理スコアリングを実施。割当成功で `true` |
-| `createUrinals`      | `viewH: number`                                                        | `Urinal[]`                                 | 便器4基を下部横並びで生成（44×60px、間隔12px）                                  |
+| `createUrinals`      | `viewH: number`                                                        | `Urinal[]`                                 | 便器4基をグリッド上に横並びで生成（44×60px、中心間隔 2セル）                    |
 | `spawnChar`          | `elapsedMs?: number, difficulty?: Difficulty`                          | `Char`                                     | 経過時間と難易度からタイプを抽選して入口座標に新規キャラを生成                  |
 | `queuePosition`      | `index: number`                                                        | `{ x: number; y: number }`                 | 待機列 index 番目のローカル座標を返す                                           |
 | `createGameStats`    | —                                                                      | `GameStats`                                | ゼロ初期化した GameStats を返す                                                 |
 | `resetCharIdCounter` | —                                                                      | `void`                                     | `nextCharId` をリセット（テスト用）                                             |
 
+### グリッド移動（#51）
+
+キャラはセル（マス目）中心同士を結ぶ直交経路だけを辿って移動する（斜め移動なし）。
+
+- セル座標とピクセル座標の変換は `cellToPx(col, row)` / `pxToCell(x, y)`。
+- 経路は **縦先・横後**：目的地の行まで縦に進み、次に横に進む。経路はウェイポイント列として `Char.path`（ピクセル座標）に保持し、セル中心間を滑らかにスライドする。
+- 移動中に目的地が変わった場合は、現在向かっているウェイポイントまで進んでから経路を引き直す。
+- ENTERING 中の目的地は「現在の待機列の末尾のマス」で、毎フレーム列の長さに合わせて更新される。
+- 退室は現在の行のまま左端の外（`EXIT_X`）まで進む。
+- 詳細な定義（セルサイズ・アンカー配置）は DESIGN.md §4-0 を正本とする。
+
 ### 定数（logic.ts export）
 
-| 定数            | 値     | 説明                                        |
-| --------------- | ------ | ------------------------------------------- |
-| `QUEUE_MAX`     | `6`    | 行列パンク判定人数                          |
-| `QUEUE_X`       | `0`    | 待機列 X 座標（PlayScene ローカル中央原点） |
-| `QUEUE_HEAD_Y`  | `-40`  | 待機列先頭 Y 座標                           |
-| `QUEUE_SPACING` | `36`   | 列縦間隔 px                                 |
-| `ENTRANCE_X`    | `-160` | 入口 X 座標                                 |
-| `ENTRANCE_Y`    | `-260` | 入口 Y 座標                                 |
+| 定数                     | 値     | 説明                                          |
+| ------------------------ | ------ | --------------------------------------------- |
+| `CELL_SIZE`              | `40`   | グリッドのセルサイズ px（#51）                |
+| `BASE_WALK_SPEED_CELLS`  | `2`    | 基準移動速度 セル/秒（= 80px/秒、従来と同等） |
+| `EXIT_X`                 | `-320` | 退室完了と見なす X 座標（左端のセル中心）     |
+| `QUEUE_MAX`              | `6`    | 行列パンク判定人数                            |
+| `QUEUE_X`                | `0`    | 待機列 X 座標（PlayScene ローカル中央原点）   |
+| `QUEUE_HEAD_Y`           | `-40`  | 待機列先頭 Y 座標                             |
+| `QUEUE_SPACING`          | `40`   | 列縦間隔 px（= 1セル）                        |
+| `ENTRANCE_X`             | `-160` | 入口 X 座標                                   |
+| `ENTRANCE_Y`             | `-240` | 入口 Y 座標                                   |
 
 ---
 
