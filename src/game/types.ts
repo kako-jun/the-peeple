@@ -75,9 +75,14 @@ export interface Char {
   type: CharType
   x: number
   y: number
-  /** 目標座標 (移動中)。 */
+  /** 最終目的地の座標 (移動中)。 */
   targetX: number
   targetY: number
+  /**
+   * 目的地までの経路 (ウェイポイント列、ピクセル座標) (#51)。
+   * セル中心同士を結ぶ直交区間だけで構成される。空 = 目的地に到着済み。
+   */
+  path: { x: number; y: number }[]
   state: CharState
   /** 割当済みの便器 ID。 */
   assignedUrinalId: number | null
