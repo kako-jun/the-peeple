@@ -472,7 +472,7 @@ describe('グリッド移動 (#51)', () => {
   const onCellCenter = (v: number): boolean =>
     ((v % CELL_SIZE) + CELL_SIZE) % CELL_SIZE === 0
 
-  /** グリッド線上にある (x か y のどちらかがセル境界の倍数) ことを判定する。 */
+  /** グリッド線上にある (x か y のどちらかがセル中心の座標 = 40 の倍数) ことを判定する。 */
   const onGridLine = (char: { x: number; y: number }): boolean =>
     onCellCenter(char.x) || onCellCenter(char.y)
 
@@ -746,6 +746,7 @@ describe('グリッド移動 (#51)', () => {
       updateGame(chars, urinals, stats, 50)
     }
     expect(b.state).toBe('QUEUING')
+    expect(b.y).toBeGreaterThan(-80)
     expect(b.y).toBeLessThan(-40)
     expect(assignToUrinal(chars, urinals, stats, 1)).toBe(true)
     expect(b.state).toBe('APPROACHING')
@@ -788,5 +789,22 @@ describe('グリッド移動 (#51)', () => {
     expect(char.state).toBe('USING')
     expect(char.x).toBe(urinals[0].x)
     expect(char.y).toBe(urinals[0].y - CELL_SIZE)
+  })
+
+  it('ウェイポイント到着時の微小な残り移動量は次の区間へ漏れない', () => {
+    const urinals = createUrinals(960)
+    const char = spawnChar()
+    char.x = 0
+    char.y = -40
+    char.state = 'APPROACHING'
+    char.assignedUrinalId = 0
+    setDestination(char, urinals[0].x, urinals[0].y - CELL_SIZE)
+    const chars = [char]
+    // 縦区間 (360px) ちょうど + 5e-10 px 分の deltaMS。
+    // 到着スナップ後の残差 (< 1e-9) は捨てられ、横区間へ食い込まない。
+    updateGame(chars, urinals, createGameStats(), 4500.00000000625)
+    expect(char.x).toBe(0)
+    expect(char.y).toBe(urinals[0].y - CELL_SIZE)
+    expect(char.path).toHaveLength(1)
   })
 })
