@@ -5,6 +5,7 @@ PixiJS 8 + TypeScript + Vite の縦長 640x960 (2:3) パズルゲーム。
 プロジェクト構造は `amanuma` の雛形を `elevator-gurl` 経由で持ち込んだもの。
 
 - `src/main.ts`: エントリーポイント。Title / Play / Result の 3 シーンを SceneManager に登録
+- プレイ中の状態は集約型 `GameState` (`src/game/types.ts`) に一元化 (#2)。`PlayScene` のコンストラクタ / `restart()` はどちらも `initWithState(state)` 経由で状態を差し替え、任意の途中状態から起動・再開できる。初期状態は `createInitialGameState()` (`src/game/logic.ts`)
 - `src/scenes/`: 各シーン (TitleScene / PlayScene / ResultScene) + SceneManager (カメラ tween)
 - `src/input/`: KeyboardManager / TouchManager (amanuma → elevator-gurl からそのまま流用)
 - `src/audio/`: SoundManager / MuteButton (localStorage キーは `the_peeple_muted`)

@@ -403,7 +403,7 @@ HARD はさらに序盤から RUSHER / DRUNK の出現率も高い（10秒以内
 
 ```
 TitleScene
-  ├─ Stand Off 選択 + スタート → [カメラ tween 800ms] → PlayScene (再生成)
+  ├─ Stand Off 選択 + スタート → [カメラ tween 800ms] → PlayScene (restart / initWithState で初期状態化)
   └─ Line Rush 選択 + スタート → [カメラ tween 800ms] → LineRushScene
 
 PlayScene
@@ -414,7 +414,7 @@ LineRushScene
   └─ ← タイトル / Esc / Enter → [800ms] → TitleScene
 
 ResultScene
-  ├─ R / Enter / 「もう一度」 → 直前の difficulty で PlayScene 再生成
+  ├─ R / Enter / 「もう一度」 → 直前の difficulty で PlayScene を restart (initWithState 経路)
   └─ Esc / 「タイトルへ」   → [800ms] → TitleScene
 ```
 

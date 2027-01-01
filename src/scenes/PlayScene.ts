@@ -48,15 +48,16 @@ import type {
   Char,
   CharType,
   Difficulty,
+  GameState,
   GameStats,
   Urinal,
 } from '../game/types'
 import {
-  createUrinals,
   spawnChar,
   updateGame,
   assignToUrinal,
-  createGameStats,
+  createInitialGameState,
+  spawnIntervalForDifficulty,
   ENTRANCE_X,
   ENTRANCE_Y,
 } from '../game/logic'
@@ -68,10 +69,11 @@ import { charTypeToLabel } from '../game/charTypeToLabel'
 
 const VIEW_H = 960
 
-/** NORMAL 難易度のスポーン間隔 (ms)。テスト用に export。 */
-export const SPAWN_INTERVAL_NORMAL = 3000
-/** HARD 難易度のスポーン間隔 (ms)。テスト用に export。 */
-export const SPAWN_INTERVAL_HARD = 1800
+/**
+ * スポーン間隔 (ms) は game/logic.ts が正本 (#2)。
+ * 従来このモジュールから export していたため、互換のため再 export する。
+ */
+export { SPAWN_INTERVAL_NORMAL, SPAWN_INTERVAL_HARD } from '../game/logic'
 
 /** ゲームオーバーになるミス数。 */
 const MAX_MISSES = 5
@@ -118,12 +120,13 @@ interface CharEntry {
 // ---------------------------------------------------------------------------
 
 export class PlayScene extends Container {
-  private readonly urinals: Urinal[]
-  private readonly chars: Char[] = []
-  private stats: GameStats
-
-  private readonly difficulty: Difficulty
-  private readonly spawnIntervalMs: number
+  /**
+   * ゲーム状態の集約 (#2)。プレイ中の状態はすべてここに入る。
+   * 描画オブジェクトやコールバックは状態に含めない (GameState 参照)。
+   * コンストラクタ / restart() はどちらも initWithState() 経由で差し替える。
+   * (コンストラクタ内で initWithState() が必ず代入するため `!` を付ける。)
+   */
+  private state!: GameState
 
   private readonly urinalGfxMap = new Map<number, UrinalEntry>()
   private readonly charGfxMap = new Map<number, CharEntry>()
@@ -131,8 +134,6 @@ export class PlayScene extends Container {
   private readonly urinalLayer: Container
   private readonly charLayer: Container
   private readonly hudLayer: Container
-
-  private spawnAccum = 0
 
   // HUD テキスト。
   private hudTimeText!: Text
@@ -144,19 +145,12 @@ export class PlayScene extends Container {
   /** ゲームオーバー / 時間切れ時に呼ばれるコールバック。 */
   private onGameOver: ((stats: GameStats) => void) | null = null
 
-  private gameEnded = false
-
   private readonly soundManager: SoundManager | null
 
   constructor(difficulty: Difficulty = 'NORMAL', soundManager?: SoundManager) {
     super()
 
     this.soundManager = soundManager ?? null
-    this.difficulty = difficulty
-    this.spawnIntervalMs =
-      difficulty === 'HARD' ? SPAWN_INTERVAL_HARD : SPAWN_INTERVAL_NORMAL
-
-    this.stats = createGameStats()
 
     this.urinalLayer = new Container()
     this.charLayer = new Container()
@@ -165,11 +159,12 @@ export class PlayScene extends Container {
     this.addChild(this.charLayer)
     this.addChild(this.hudLayer)
 
-    this.urinals = createUrinals(VIEW_H)
-    this.buildUrinalGraphics()
     this.buildEntrance()
     this.buildQueueMarker()
     this.buildHud()
+
+    // 初期状態も restart() と同じ initWithState() 経路で入れる (#2)。
+    this.initWithState(createInitialGameState(difficulty, VIEW_H))
 
     // BGM 開始。
     this.soundManager?.playBgm('bgm-play')
@@ -179,9 +174,79 @@ export class PlayScene extends Container {
   // 公開 API
   // -------------------------------------------------------------------------
 
+  /**
+   * 任意の GameState からシーンを起動・再開する (#2)。
+   *
+   * 渡された state をそのまま保持する (コピーしない) ため、呼び出し側は
+   * getState() で同じオブジェクトを参照でき、update() の進行も見える。
+   * 以前の状態のキャラ描画は破棄し、便器・キャラ・HUD の描画を
+   * 新しい state に合わせて作り直す。onGameOver コールバックと
+   * SoundManager はシーン側の持ち物なので引き継がれる。
+   */
+  initWithState(state: GameState): void {
+    // 途中状態の受け渡しで欠けがちな派生値・蓄積値を補う。
+    if (!Number.isFinite(state.spawnIntervalMs) || state.spawnIntervalMs <= 0) {
+      state.spawnIntervalMs = spawnIntervalForDifficulty(state.difficulty)
+    }
+    state.spawnAccum ??= 0
+    state.gameEnded ??= false
+
+    this.state = state
+
+    // 前の状態のキャラ描画を破棄する。
+    for (const entry of this.charGfxMap.values()) {
+      entry.gfx.destroy()
+      entry.angerBar.destroy()
+      entry.typeLabel.destroy()
+      entry.useTimeBar.destroy()
+    }
+    this.charGfxMap.clear()
+
+    // 便器描画を作り直す (基数・配置が state 側に従うように)。
+    for (const entry of this.urinalGfxMap.values()) {
+      this.urinalLayer.removeChild(entry.gfx)
+      this.urinalLayer.removeChild(entry.label)
+      this.urinalLayer.removeChild(entry.numLabel)
+      entry.gfx.destroy()
+      entry.label.destroy()
+      entry.numLabel.destroy()
+    }
+    this.urinalGfxMap.clear()
+    this.buildUrinalGraphics()
+
+    // 描画同期。
+    this.syncCharGraphics()
+    for (const u of this.state.urinals) {
+      this.redrawUrinal(u)
+    }
+    this.updateHud()
+  }
+
+  /**
+   * 初期状態でやり直す (#2)。
+   * コンストラクタと同じ initWithState() 経路を通るため、
+   * シーンを破棄・再生成しなくても difficulty 変更を含め確実に反映される。
+   */
+  restart(difficulty?: Difficulty): void {
+    this.initWithState(
+      createInitialGameState(difficulty ?? this.state.difficulty, VIEW_H)
+    )
+    this.soundManager?.playBgm('bgm-play')
+  }
+
+  /** 現在の GameState を取得 (initWithState に渡したものと同一オブジェクト)。 */
+  getState(): GameState {
+    return this.state
+  }
+
+  /** 現在の難易度。 */
+  getDifficulty(): Difficulty {
+    return this.state.difficulty
+  }
+
   /** 現在の難易度でのスポーン間隔 (ms)。テスト用。 */
   getSpawnIntervalMs(): number {
-    return this.spawnIntervalMs
+    return this.state.spawnIntervalMs
   }
 
   /** ゲームオーバー時に呼ぶコールバックを登録。 */
@@ -191,7 +256,7 @@ export class PlayScene extends Container {
 
   /** 最終 stats を取得 (Result 画面用)。 */
   getStats(): GameStats {
-    return this.stats
+    return this.state.stats
   }
 
   // -------------------------------------------------------------------------
@@ -199,13 +264,18 @@ export class PlayScene extends Container {
   // -------------------------------------------------------------------------
 
   private buildUrinalGraphics(): void {
-    for (const u of this.urinals) {
+    for (const u of this.state.urinals) {
       const gfx = new Graphics()
       gfx.eventMode = 'static'
       gfx.cursor = 'pointer'
       gfx.on('pointerdown', () => {
-        if (this.gameEnded) return
-        const ok = assignToUrinal(this.chars, this.urinals, this.stats, u.id)
+        if (this.state.gameEnded) return
+        const ok = assignToUrinal(
+          this.state.chars,
+          this.state.urinals,
+          this.state.stats,
+          u.id
+        )
         if (ok) this.soundManager?.playSfx('sfx-assign')
       })
       this.urinalLayer.addChild(gfx)
@@ -384,20 +454,20 @@ export class PlayScene extends Container {
 
   private updateHud(): void {
     // 残り時間。
-    const remaining = Math.max(0, GAME_DURATION_MS - this.stats.elapsed)
+    const remaining = Math.max(0, GAME_DURATION_MS - this.state.stats.elapsed)
     const sec = Math.ceil(remaining / 1000)
     this.hudTimeText.text = `${sec}s`
 
     // スコア。
-    this.hudScoreText.text = `SCORE: ${this.stats.score}`
+    this.hudScoreText.text = `SCORE: ${this.state.stats.score}`
 
     // ミス。
-    this.hudMissText.text = `MISS: ${this.stats.misses}/${MAX_MISSES}`
+    this.hudMissText.text = `MISS: ${this.state.stats.misses}/${MAX_MISSES}`
     this.hudMissText.style.fill =
-      this.stats.misses >= MAX_MISSES - 1 ? ANGER_HIGH : UI_TEXT_PRIMARY
+      this.state.stats.misses >= MAX_MISSES - 1 ? ANGER_HIGH : UI_TEXT_PRIMARY
 
     // 苛立ちゲージ。
-    const angerRatio = Math.min(1, this.stats.maxAnger / 100)
+    const angerRatio = Math.min(1, this.state.stats.maxAnger / 100)
     const barW = Math.round(160 * angerRatio)
     const angerColor =
       angerRatio > 0.8 ? ANGER_HIGH : angerRatio > 0.5 ? ANGER_MID : ANGER_LOW
@@ -442,9 +512,9 @@ export class PlayScene extends Container {
   }
 
   private syncCharGraphics(): void {
-    const aliveIds = new Set(this.chars.map(c => c.id))
+    const aliveIds = new Set(this.state.chars.map(c => c.id))
 
-    for (const char of this.chars) {
+    for (const char of this.state.chars) {
       const entry = this.getOrCreateCharEntry(char)
       const { gfx, angerBar, typeLabel, useTimeBar } = entry
 
@@ -529,42 +599,44 @@ export class PlayScene extends Container {
   // -------------------------------------------------------------------------
 
   update(deltaMS: number): void {
-    if (this.gameEnded) return
+    if (this.state.gameEnded) return
 
     // スポーン。
-    this.spawnAccum += deltaMS
-    if (this.spawnAccum >= this.spawnIntervalMs) {
-      this.spawnAccum -= this.spawnIntervalMs
-      this.chars.push(spawnChar(this.stats.elapsed, this.difficulty))
+    this.state.spawnAccum += deltaMS
+    if (this.state.spawnAccum >= this.state.spawnIntervalMs) {
+      this.state.spawnAccum -= this.state.spawnIntervalMs
+      this.state.chars.push(
+        spawnChar(this.state.stats.elapsed, this.state.difficulty)
+      )
     }
 
     // ゲームロジック更新。
-    const prevMisses = this.stats.misses
-    updateGame(this.chars, this.urinals, this.stats, deltaMS)
-    if (this.stats.misses > prevMisses) {
+    const prevMisses = this.state.stats.misses
+    updateGame(this.state.chars, this.state.urinals, this.state.stats, deltaMS)
+    if (this.state.stats.misses > prevMisses) {
       this.soundManager?.playSfx('sfx-miss')
     }
 
     // ゲームオーバー判定。
     const timeUp =
-      GAME_DURATION_MS > 0 && this.stats.elapsed >= GAME_DURATION_MS
-    const missOut = this.stats.misses >= MAX_MISSES
+      GAME_DURATION_MS > 0 && this.state.stats.elapsed >= GAME_DURATION_MS
+    const missOut = this.state.stats.misses >= MAX_MISSES
     if (timeUp || missOut) {
-      this.gameEnded = true
+      this.state.gameEnded = true
       if (missOut) {
         this.soundManager?.playSfx('sfx-gameover')
       } else {
         this.soundManager?.playSfx('sfx-clear')
       }
       this.soundManager?.stopBgm(300)
-      this.onGameOver?.(this.stats)
+      this.onGameOver?.(this.state.stats)
       // ゲームオーバー確定後は描画同期をスキップ（次フレームから early return）。
       return
     }
 
     // 描画同期。
     this.syncCharGraphics()
-    for (const u of this.urinals) {
+    for (const u of this.state.urinals) {
       this.redrawUrinal(u)
     }
     this.updateHud()

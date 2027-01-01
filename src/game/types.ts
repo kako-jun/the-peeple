@@ -146,3 +146,37 @@ export interface GameStats {
   /** 適用されたルール履歴。 */
   appliedRules: AppliedRule[]
 }
+
+// ---------------------------------------------------------------------------
+// ゲーム状態の集約 (#2)
+// ---------------------------------------------------------------------------
+
+/**
+ * 1 回のプレイのゲーム状態をすべて集約した型 (#2)。
+ *
+ * PlayScene が個別フィールドに散らして持っていた状態は、この型の
+ * 1 オブジェクトに集約する。描画オブジェクト (Graphics / Text 等) や
+ * コールバック、SoundManager のような実行時リソースは含めない
+ * (プレーンなデータだけ) ため、そのまま保持・受け渡しができ、
+ * name-name 基盤との統合時はこの単位で状態を渡せる。
+ *
+ * `PlayScene.initWithState(state)` に任意の GameState を渡すと、
+ * その状態からシーンを起動・再開できる。初期状態の生成は
+ * `createInitialGameState()` (game/logic.ts) を使う。
+ */
+export interface GameState {
+  /** 便器一覧 (配置・使用状態を含む)。 */
+  urinals: Urinal[]
+  /** 場にいるキャラ一覧。 */
+  chars: Char[]
+  /** スコア・経過時間などの集計。 */
+  stats: GameStats
+  /** 難易度。スポーン間隔と客タイプ抽選に使う。 */
+  difficulty: Difficulty
+  /** スポーン間隔 (ms)。通常は difficulty から導出される。 */
+  spawnIntervalMs: number
+  /** 次のスポーンまでの蓄積時間 (ms)。 */
+  spawnAccum: number
+  /** ゲームオーバー / 時間切れで終了済みかどうか。 */
+  gameEnded: boolean
+}
