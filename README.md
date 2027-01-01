@@ -1,5 +1,10 @@
 # the-peeple (Stand Off / Line Rush)
 
+<p>
+  <a href="https://nostalgic.llll-ll.com"><img src="https://api.nostalgic.llll-ll.com/visit?action=increment&id=github-3f87305e&format=image&theme=github" alt="Visitors" align="middle"></a>
+  <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-3f87305e&format=image" alt="Welcome" align="middle"></a>
+</p>
+
 男性用小便器が並んだ見下ろし 2D 画面で、次々にやってくる男性客をどの便器に
 誘導するのがベストかをさばく、スマホ縦比率のパズルゲーム。
 「隣を空ける」「端から埋める」など、男子トイレの暗黙ルール (心理の法則) で
