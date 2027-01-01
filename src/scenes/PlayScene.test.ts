@@ -185,6 +185,20 @@ describe('PlayScene - GameState / initWithState (#2)', () => {
     expect(scene.getStats().misses).toBe(2)
     expect(scene.getDifficulty()).toBe('HARD')
     expect(scene.getSpawnIntervalMs()).toBe(SPAWN_INTERVAL_HARD)
+
+    // その途中状態のまま update() で続行できることも直接検証する:
+    // 既存キャラと使用中の便器が進み / 生き残り、経過時間は
+    // 初期値からではなく 45000 の続きから進む。
+    const angerBefore = char.anger
+    scene.update(100)
+    expect(scene.getStats().elapsed).toBe(45100)
+    expect(scene.getStats().score).toBe(1234)
+    expect(scene.getStats().misses).toBe(2)
+    expect(state.chars).toContain(char)
+    expect(char.state).toBe('QUEUING')
+    expect(char.anger).toBeGreaterThan(angerBefore)
+    expect(state.urinals[1].state).toBe('OCCUPIED')
+    expect(state.urinals[1].occupantId).toBe(char.id)
     destroyQuietly(scene)
   })
 

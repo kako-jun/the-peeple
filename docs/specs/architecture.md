@@ -132,6 +132,7 @@ flowchart TD
 プレイ中の状態は集約型 `GameState`（`src/game/types.ts`）に一元化されている。`urinals` / `chars` / `stats` / `difficulty` / `spawnIntervalMs` / `spawnAccum` / `gameEnded` を持ち、描画オブジェクトやコールバックは含まない（プレーンなデータのみ）。
 
 - `PlayScene.initWithState(state: GameState)` — 渡された state をそのまま保持し、便器・キャラ・HUD の描画をその状態に合わせて作り直す。任意の途中状態からシーンを起動・再開できる。
+  - **in-place の変更・修復に関する契約**: `GameState` の各フィールドは型上は必須 (required) だが、`initWithState` は渡されたオブジェクトをコピーせず、派生値・蓄積値の欠けや不正をそのオブジェクト上で直接修復 (mutate) することがある。具体的には、`spawnIntervalMs` が非有限 (non-finite) または 0 以下の場合は `difficulty` から導出した値で上書きし、`spawnAccum` が未設定 (nullish) の場合は 0 を、`gameEnded` が未設定 (nullish) の場合は false を代入する。呼び出し側は、部分的に組み立てた途中状態を渡した場合に、渡したオブジェクト自体が上記の形で書き換わり得ることを前提とする (それ以外のフィールドは修復しない)。
 - `PlayScene.getState()` — 現在の GameState（initWithState に渡したものと同一オブジェクト）を返す。
 - `PlayScene.restart(difficulty?)` — `createInitialGameState()` を `initWithState()` に渡す。コンストラクタも同じ経路を通る。
 

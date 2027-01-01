@@ -214,11 +214,8 @@ export class PlayScene extends Container {
     this.urinalGfxMap.clear()
     this.buildUrinalGraphics()
 
-    // 描画同期。
+    // 描画同期 (便器は buildUrinalGraphics() が各基を描画済み)。
     this.syncCharGraphics()
-    for (const u of this.state.urinals) {
-      this.redrawUrinal(u)
-    }
     this.updateHud()
   }
 
