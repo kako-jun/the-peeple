@@ -106,8 +106,8 @@ async function bootstrap(): Promise<void> {
   titleScene.y = SCENE_TRANSFORMS.title.y
   sceneManager.world.addChild(titleScene)
 
-  // Stand Off (Play) シーン — startGame 呼び出し時に difficulty を指定して再生成。
-  let playScene = new PlayScene('NORMAL', sound)
+  // Stand Off (Play) シーン — startGame 呼び出し時は restart() で状態だけ差し替える (#2)。
+  const playScene = new PlayScene('NORMAL', sound)
   playScene.x = SCENE_TRANSFORMS.play.x
   playScene.y = SCENE_TRANSFORMS.play.y
   sceneManager.world.addChild(playScene)
@@ -236,17 +236,11 @@ async function bootstrap(): Promise<void> {
       void sceneManager.navigateTo('lineRush', navDuration)
       return
     }
-    // Stand Off: difficulty を指定して PlayScene を再生成する。
-    // reset() ではなく再生成することで difficulty 変更を確実に反映する。
-    const oldPlay = playScene
-    const newPlay = new PlayScene(sel.difficulty, sound)
-    newPlay.x = SCENE_TRANSFORMS.play.x
-    newPlay.y = SCENE_TRANSFORMS.play.y
-    setupPlayGameOver(newPlay)
-    sceneManager.world.addChild(newPlay)
-    playScene = newPlay
-    sceneManager.world.removeChild(oldPlay)
-    oldPlay.destroy()
+    // Stand Off: PlayScene を initWithState 経由で初期状態に戻す (#2)。
+    // restart() は createInitialGameState(sel.difficulty) を
+    // initWithState() に渡すため、シーンを破棄・再生成しなくても
+    // difficulty 変更を含め確実に反映される。onGameOver は引き継がれる。
+    playScene.restart(sel.difficulty)
 
     setActiveScene('play')
     void sceneManager.navigateTo('play', navDuration)

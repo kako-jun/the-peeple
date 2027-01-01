@@ -9,6 +9,10 @@ import {
   assignToUrinal,
   resetCharIdCounter,
   createGameStats,
+  createInitialGameState,
+  spawnIntervalForDifficulty,
+  SPAWN_INTERVAL_NORMAL,
+  SPAWN_INTERVAL_HARD,
   setDestination,
   cellToPx,
   pxToCell,
@@ -806,5 +810,52 @@ describe('グリッド移動 (#51)', () => {
     expect(char.x).toBe(0)
     expect(char.y).toBe(urinals[0].y - CELL_SIZE)
     expect(char.path).toHaveLength(1)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// createInitialGameState (#2 GameState)
+// ---------------------------------------------------------------------------
+describe('createInitialGameState', () => {
+  it('集約 GameState の初期状態を返す (NORMAL)', () => {
+    const state = createInitialGameState()
+    expect(state.difficulty).toBe('NORMAL')
+    expect(state.spawnIntervalMs).toBe(SPAWN_INTERVAL_NORMAL)
+    expect(state.urinals).toHaveLength(4)
+    expect(state.chars).toEqual([])
+    expect(state.stats).toEqual({
+      elapsed: 0,
+      score: 0,
+      misses: 0,
+      maxAnger: 0,
+      appliedRules: [],
+    })
+    expect(state.spawnAccum).toBe(0)
+    expect(state.gameEnded).toBe(false)
+  })
+
+  it('HARD ではスポーン間隔が SPAWN_INTERVAL_HARD になる', () => {
+    const state = createInitialGameState('HARD')
+    expect(state.difficulty).toBe('HARD')
+    expect(state.spawnIntervalMs).toBe(SPAWN_INTERVAL_HARD)
+    expect(spawnIntervalForDifficulty('HARD')).toBe(SPAWN_INTERVAL_HARD)
+    expect(spawnIntervalForDifficulty('NORMAL')).toBe(SPAWN_INTERVAL_NORMAL)
+  })
+
+  it('呼び出すたびに独立したオブジェクトを返す (共有汚染なし)', () => {
+    const a = createInitialGameState()
+    const b = createInitialGameState()
+    a.stats.score = 999
+    a.chars.push(spawnChar())
+    a.urinals[0].state = 'OCCUPIED'
+    expect(b.stats.score).toBe(0)
+    expect(b.chars).toEqual([])
+    expect(b.urinals[0].state).toBe('EMPTY')
+  })
+
+  it('生成した state はそのまま updateGame で進められる', () => {
+    const state = createInitialGameState()
+    updateGame(state.chars, state.urinals, state.stats, 1000)
+    expect(state.stats.elapsed).toBe(1000)
   })
 })

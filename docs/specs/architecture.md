@@ -81,7 +81,7 @@ flowchart TD
 - `bootstrap()` はトップレベルで `void bootstrap()` として呼ばれる
 - `MuteButton` は `world` ではなく `app.stage` 直下に固定配置（カメラに追従しない）
 - 初回ユーザー操作（pointerdown / keydown / touchstart）で `SoundManager.unlock()` を一度だけ呼ぶ
-- `PlayScene` はゲーム開始のたびに `destroy()` + 再生成（`difficulty` 変更を確実に反映するため `reset()` は非推奨）
+- `PlayScene` はゲーム開始のたびに `restart()` で状態だけを差し替える（#2）。`restart()` とコンストラクタはどちらも `initWithState(createInitialGameState(difficulty))` 経路を通るため、`difficulty` 変更も確実に反映され、シーンの破棄・再生成は不要
 - URL クエリ（`?scene=play&difficulty=HARD` 等）が指定された場合は `parseUrlQuery` でシーンを直接起動する（デバッグ用）
 
 ---
@@ -123,7 +123,18 @@ flowchart TD
 | `cellToPx`           | `col: number, row: number`                                             | `{ x: number; y: number }`                 | セル座標 → セル中心のピクセル座標                                               |
 | `pxToCell`           | `x: number, y: number`                                                 | `{ col: number; row: number }`             | ピクセル座標 → 最も近いセル座標                                                 |
 | `createGameStats`    | —                                                                      | `GameStats`                                | ゼロ初期化した GameStats を返す                                                 |
+| `createInitialGameState` | `difficulty?: Difficulty, viewH?: number`                          | `GameState`                                | 集約 GameState の初期状態を生成（#2）。呼ぶたびに独立したオブジェクトを返す     |
+| `spawnIntervalForDifficulty` | `difficulty: Difficulty`                                       | `number`                                   | 難易度に対応するスポーン間隔 (ms) を返す                                        |
 | `resetCharIdCounter` | —                                                                      | `void`                                     | `nextCharId` をリセット（テスト用）                                             |
+
+### GameState と initWithState（#2）
+
+プレイ中の状態は集約型 `GameState`（`src/game/types.ts`）に一元化されている。`urinals` / `chars` / `stats` / `difficulty` / `spawnIntervalMs` / `spawnAccum` / `gameEnded` を持ち、描画オブジェクトやコールバックは含まない（プレーンなデータのみ）。
+
+- `PlayScene.initWithState(state: GameState)` — 渡された state をそのまま保持し、便器・キャラ・HUD の描画をその状態に合わせて作り直す。任意の途中状態からシーンを起動・再開できる。
+  - **in-place の変更・修復に関する契約**: `GameState` の各フィールドは型上は必須 (required) だが、`initWithState` は渡されたオブジェクトをコピーせず、派生値・蓄積値の欠けや不正をそのオブジェクト上で直接修復 (mutate) することがある。具体的には、`spawnIntervalMs` が非有限 (non-finite) または 0 以下の場合は `difficulty` から導出した値で上書きし、`spawnAccum` が未設定 (nullish) の場合は 0 を、`gameEnded` が未設定 (nullish) の場合は false を代入する。呼び出し側は、部分的に組み立てた途中状態を渡した場合に、渡したオブジェクト自体が上記の形で書き換わり得ることを前提とする (それ以外のフィールドは修復しない)。
+- `PlayScene.getState()` — 現在の GameState（initWithState に渡したものと同一オブジェクト）を返す。
+- `PlayScene.restart(difficulty?)` — `createInitialGameState()` を `initWithState()` に渡す。コンストラクタも同じ経路を通る。
 
 ### グリッド移動（#51）
 

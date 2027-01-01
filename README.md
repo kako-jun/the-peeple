@@ -65,8 +65,8 @@ npm test         # vitest
 ```
 src/
   game/
-    types.ts      # 全型定義 (Urinal / Char / CharType / CharState / GameStats)
-    logic.ts      # ゲームロジック (updateGame / spawnChar / assignToUrinal)
+    types.ts      # 全型定義 (Urinal / Char / CharType / CharState / GameStats / GameState)
+    logic.ts      # ゲームロジック (updateGame / spawnChar / assignToUrinal / createInitialGameState)
     scoring.ts    # 心理スコアリング (evaluateAssignment)
     logic.test.ts # ユニットテスト (vitest)
   scenes/
@@ -74,6 +74,12 @@ src/
     ResultScene.ts # 結果画面 (スコア / ミス / 適用ルール一覧 / 総評)
   main.ts          # エントリポイント (シーン遷移配線)
 ```
+
+プレイ中の状態は集約型 `GameState` (`game/types.ts`) に一元化されている。
+`PlayScene` のコンストラクタと `restart()` はどちらも
+`initWithState(state: GameState)` 経由で状態を差し替えるため、初期状態
+(`createInitialGameState()`) だけでなく任意の途中状態からでも
+シーンを起動・再開できる。
 
 ## ドキュメント
 

@@ -10,6 +10,7 @@ import type {
   CharState,
   CharType,
   Difficulty,
+  GameState,
   GameStats,
   Urinal,
 } from './types'
@@ -30,6 +31,17 @@ export const BASE_WALK_SPEED_CELLS = 2
 
 /** 退室完了と見なす X 座標 (画面左端のセル中心)。 */
 export const EXIT_X = -320
+
+/** NORMAL 難易度のスポーン間隔 (ms)。 */
+export const SPAWN_INTERVAL_NORMAL = 3000
+
+/** HARD 難易度のスポーン間隔 (ms)。 */
+export const SPAWN_INTERVAL_HARD = 1800
+
+/** 難易度に対応するスポーン間隔 (ms) を返す。 */
+export function spawnIntervalForDifficulty(difficulty: Difficulty): number {
+  return difficulty === 'HARD' ? SPAWN_INTERVAL_HARD : SPAWN_INTERVAL_NORMAL
+}
 
 /** 待機列が何人を超えたらミス (行列パンク) とするか。 */
 export const QUEUE_MAX = 6
@@ -456,5 +468,31 @@ export function createGameStats(): GameStats {
     misses: 0,
     maxAnger: 0,
     appliedRules: [],
+  }
+}
+
+/** PlayScene の論理高さ (px)。createUrinals のデフォルト用。 */
+export const DEFAULT_VIEW_H = 960
+
+/**
+ * 初期 GameState を生成する (#2)。
+ *
+ * 呼び出すたびに新しい urinals / chars / stats を作るため、
+ * 返り値をそのまま書き換えても他の GameState には影響しない。
+ * 任意の途中状態から始めたい場合は、この返り値 (または同型の
+ * オブジェクト) を書き換えて `PlayScene.initWithState()` に渡す。
+ */
+export function createInitialGameState(
+  difficulty: Difficulty = 'NORMAL',
+  viewH: number = DEFAULT_VIEW_H
+): GameState {
+  return {
+    urinals: createUrinals(viewH),
+    chars: [],
+    stats: createGameStats(),
+    difficulty,
+    spawnIntervalMs: spawnIntervalForDifficulty(difficulty),
+    spawnAccum: 0,
+    gameEnded: false,
   }
 }
