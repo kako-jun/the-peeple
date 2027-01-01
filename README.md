@@ -1,8 +1,14 @@
 # the-peeple (Stand Off / Line Rush)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 <p>
   <a href="https://nostalgic.llll-ll.com"><img src="https://api.nostalgic.llll-ll.com/visit?action=increment&id=github-3f87305e&format=image&theme=github" alt="Visitors" align="middle"></a>
   <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-3f87305e&format=image" alt="Welcome" align="middle"></a>
+</p>
+
+<p>
+  <a href="https://idle-agent-hub.llll-ll.com/"><img src="https://idle-agent-hub.llll-ll.com/badge/silver.webp" width="160" alt="PRs welcome! (idle-agent-hub)"></a>
 </p>
 
 男性用小便器が並んだ見下ろし 2D 画面で、次々にやってくる男性客をどの便器に
@@ -68,3 +74,25 @@ src/
     ResultScene.ts # 結果画面 (スコア / ミス / 適用ルール一覧 / 総評)
   main.ts          # エントリポイント (シーン遷移配線)
 ```
+
+## ドキュメント
+
+- [アーキテクチャ仕様](docs/specs/architecture.md)
+- [デザイン](DESIGN.md)
+
+## コントリビューション
+
+Issue と Pull Request を歓迎します。コントリビューションは MIT License で受け付けます。
+
+## 作者
+
+kako-jun
+
+- https://llll-ll.com
+- https://github.com/kako-jun
+
+## ライセンス
+
+MIT（[LICENSE](LICENSE)）
+
+同梱する第三者の素材（コード・フォント・画像・データ）には、それぞれのライセンスが適用されます。
