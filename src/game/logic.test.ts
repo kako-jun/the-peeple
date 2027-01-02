@@ -240,14 +240,8 @@ describe('assignToUrinal', () => {
   })
 
   it('端の便器 (urinalId=0) への割当で stats.score が +10 になる (END_URINAL)', () => {
-    // urinalId=3 (右端) に割当、両側は: left(urinal[2])=OCCUPIED → SAME_COLUMN_TABOO が入る。
-    // 端かつ隣なしの純粋な END_URINAL のみを得るには、urinalId=3 で urinal[2]=EMPTY が必要。
-    // しかし全 EMPTY でも NO_NEIGHBOR も加算される。
-    // END_URINAL のみ (+10) にするには隣が占有かつ FORCED_ADJACENT 条件を作れない。
-    // 実際: 端 + 片方占有 = END_URINAL(+10) + SAME_COLUMN_TABOO(-15) = -5
-    // 端 + 両側空 = END_URINAL(+10) + NO_NEIGHBOR(+20) = +30
     // 端の便器への割当で END_URINAL が必ず含まれることを確認し、スコア寄与 +10 を検証する。
-    // 全 EMPTY 状態で urinalId=0: END_URINAL(+10) + NO_NEIGHBOR(+20) = 30
+    // 全 EMPTY 状態で urinalId=0: END_URINAL(+10) + BOTH_SIDES_EMPTY(+5) = 15
     const stats = createGameStats()
     assignToUrinal(chars, urinals, stats, 0)
     // appliedRules に END_URINAL が含まれ、その scoreDelta が +10
@@ -256,26 +250,24 @@ describe('assignToUrinal', () => {
     expect(endRule?.scoreDelta).toBe(10)
   })
 
-  it('端の便器 (urinalId=0) で隣が EMPTY なら stats.score が +20 になる (END_URINAL + NO_NEIGHBOR)', () => {
-    // 全便器 EMPTY、urinalId=0 に割当 → END_URINAL(+10) + NO_NEIGHBOR(+20) = +30 ではなく
-    // evaluateAssignment の実装を確認: isEnd=true → END_URINAL, noNeighbor=true → NO_NEIGHBOR
+  it('端の便器 (urinalId=0) で隣が EMPTY なら stats.score が +15 になる (END_URINAL + BOTH_SIDES_EMPTY)', () => {
+    // 全便器 EMPTY、urinalId=0 に割当 → END_URINAL(+10) + BOTH_SIDES_EMPTY(+5) = 15
     const stats = createGameStats()
     assignToUrinal(chars, urinals, stats, 0)
-    // END_URINAL(+10) + NO_NEIGHBOR(+20) = 30
-    expect(stats.score).toBe(30)
+    expect(stats.score).toBe(15)
   })
 
-  it('直接隣接した便器への割当で stats.score が -15 になる (SAME_COLUMN_TABOO)', () => {
+  it('片方の隣が占有された便器への割当で stats.score が -5 になる (ONE_SIDE_OCCUPIED)', () => {
     // urinalId=1 に割当し、先に urinalId=0 を占有しておく。
     urinals[0].state = 'OCCUPIED'
     urinals[0].occupantId = 99
     const stats = createGameStats()
     assignToUrinal(chars, urinals, stats, 1)
-    // urinalId=1 は端ではない → END_URINAL なし; 隣 (0) が OCCUPIED → SAME_COLUMN_TABOO(-15)
-    expect(stats.score).toBe(-15)
+    // urinalId=1 は端ではない → END_URINAL なし; 隣 (0) が OCCUPIED・隣 (2) が EMPTY → ONE_SIDE_OCCUPIED(-5)
+    expect(stats.score).toBe(-5)
   })
 
-  it('FORCED_ADJACENT (両隣が埋まっている) で stats.score が ±0 になる', () => {
+  it('両隣が埋まっている便器への割当で stats.score が -15 になる (BOTH_SIDES_OCCUPIED)', () => {
     // urinalId=1 の両隣 (0,2) を埋める。
     urinals[0].state = 'OCCUPIED'
     urinals[0].occupantId = 99
@@ -283,8 +275,8 @@ describe('assignToUrinal', () => {
     urinals[2].occupantId = 100
     const stats = createGameStats()
     assignToUrinal(chars, urinals, stats, 1)
-    // FORCED_ADJACENT(0) のみ → score は 0 のまま
-    expect(stats.score).toBe(0)
+    // 両隣が占有 → BOTH_SIDES_OCCUPIED(-15)。旧 FORCED_ADJACENT の免除は廃止 (#32)。
+    expect(stats.score).toBe(-15)
   })
 })
 
@@ -344,47 +336,35 @@ describe('evaluateAssignment — スコアリングルール', () => {
     urinals = createUrinals(640)
   })
 
-  it('END_URINAL: 端の便器 (id=0) に誰もいない状態で割当 → END_URINAL + NO_NEIGHBOR', () => {
+  it('END_URINAL: 端の便器 (id=0) に誰もいない状態で割当 → END_URINAL + BOTH_SIDES_EMPTY', () => {
     urinals[0].state = 'OCCUPIED'
     const { rules } = evaluateAssignment(0, urinals)
     const ids = rules.map(r => r.ruleId)
     expect(ids).toContain('END_URINAL')
-    expect(ids).toContain('NO_NEIGHBOR')
+    expect(ids).toContain('BOTH_SIDES_EMPTY')
   })
 
-  it('NO_NEIGHBOR: 両隣が空の便器に割当 → NO_NEIGHBOR のみ (SAME_COLUMN_TABOO なし)', () => {
+  it('BOTH_SIDES_EMPTY: 両隣が空の便器に割当 → +5 のみ', () => {
     // 便器1 (中間) に割当、0/2/3 は空。
     urinals[1].state = 'OCCUPIED'
-    const { rules } = evaluateAssignment(1, urinals)
+    const { rules, scoreDelta } = evaluateAssignment(1, urinals)
     const ids = rules.map(r => r.ruleId)
-    expect(ids).toContain('NO_NEIGHBOR')
-    expect(ids).not.toContain('SAME_COLUMN_TABOO')
+    expect(ids).toEqual(['BOTH_SIDES_EMPTY'])
+    expect(scoreDelta).toBe(5)
   })
 
-  it('NEIGHBOR_EMPTY: 片方だけ隣が占有 → SAME_COLUMN_TABOO (4台構成では distance=1 のためタブー)', () => {
-    // 便器1 を先に占有した状態で便器2 を割当（直接隣）。
-    urinals[1].state = 'OCCUPIED'
-    urinals[1].occupantId = 99
-    urinals[2].state = 'OCCUPIED'
-    const { rules } = evaluateAssignment(2, urinals)
-    const ids = rules.map(r => r.ruleId)
-    // 4台構成では distance=1 の直接隣接なので SAME_COLUMN_TABOO。
-    expect(ids).toContain('SAME_COLUMN_TABOO')
-    expect(ids).not.toContain('NEIGHBOR_EMPTY')
-  })
-
-  it('SAME_COLUMN_TABOO: 直接隣に人がいる → SAME_COLUMN_TABOO', () => {
-    // 便器0を占有、便器1に割当。
+  it('ONE_SIDE_OCCUPIED: 片方の隣が占有 → -5', () => {
+    // 便器0を占有、便器1に割当（左隣のみ占有）。
     urinals[0].state = 'OCCUPIED'
     urinals[0].occupantId = 99
     urinals[1].state = 'OCCUPIED'
-    const { rules } = evaluateAssignment(1, urinals)
+    const { rules, scoreDelta } = evaluateAssignment(1, urinals)
     const ids = rules.map(r => r.ruleId)
-    expect(ids).toContain('SAME_COLUMN_TABOO')
-    expect(ids).not.toContain('NEIGHBOR_EMPTY')
+    expect(ids).toEqual(['ONE_SIDE_OCCUPIED'])
+    expect(scoreDelta).toBe(-5)
   })
 
-  it('FORCED_ADJACENT: 両隣が埋まっていても FORCED_ADJACENT でペナルティなし', () => {
+  it('BOTH_SIDES_OCCUPIED: 両隣が埋まっている → -15（旧 FORCED_ADJACENT の免除は廃止）', () => {
     // 便器0/2 を占有、便器1 に割当。
     urinals[0].state = 'OCCUPIED'
     urinals[0].occupantId = 99
@@ -393,31 +373,82 @@ describe('evaluateAssignment — スコアリングルール', () => {
     urinals[1].state = 'OCCUPIED'
     const { rules, scoreDelta } = evaluateAssignment(1, urinals)
     const ids = rules.map(r => r.ruleId)
-    expect(ids).toContain('FORCED_ADJACENT')
-    expect(scoreDelta).toBe(0)
+    expect(ids).toEqual(['BOTH_SIDES_OCCUPIED'])
+    expect(scoreDelta).toBe(-15)
   })
 
-  it('GROUP: 隣に人がいても SAME_COLUMN_TABOO を適用しない', () => {
-    // 便器0を占有、GROUP タイプで便器1 に割当 → ペナルティなし。
+  it('distance=2 の占有は無関係: 旧 NEIGHBOR_EMPTY 論争の例（1番・4番が埋まって2番に入る）', () => {
+    // 便器0/3 を占有、便器1 に割当。直接隣は 0=占有・2=空き なので片方いる扱い。
+    // distance=2 の便器3 の占有は判定に影響しない (#32 で特別ルールを廃止)。
+    urinals[0].state = 'OCCUPIED'
+    urinals[0].occupantId = 99
+    urinals[3].state = 'OCCUPIED'
+    urinals[3].occupantId = 100
+    urinals[1].state = 'OCCUPIED'
+    const { rules, scoreDelta } = evaluateAssignment(1, urinals)
+    const ids = rules.map(r => r.ruleId)
+    expect(ids).toEqual(['ONE_SIDE_OCCUPIED'])
+    expect(scoreDelta).toBe(-5)
+  })
+
+  it('端の便器は存在しない側を空きとして数える（隣が占有なら片方いる扱い）', () => {
+    // 便器2 を占有、右端の便器3 に割当。左隣のみ存在し占有 → ONE_SIDE_OCCUPIED。
+    urinals[2].state = 'OCCUPIED'
+    urinals[2].occupantId = 99
+    urinals[3].state = 'OCCUPIED'
+    const { rules, scoreDelta } = evaluateAssignment(3, urinals)
+    const ids = rules.map(r => r.ruleId)
+    expect(ids).toContain('END_URINAL')
+    expect(ids).toContain('ONE_SIDE_OCCUPIED')
+    expect(scoreDelta).toBe(10 - 5)
+  })
+
+  it('GROUP: 片方の隣に人がいても負の段階を適用しない', () => {
+    // 便器0を占有、GROUP タイプで便器1 に割当 → 隣接ルール自体が付かない。
     urinals[0].state = 'OCCUPIED'
     urinals[0].occupantId = 99
     urinals[1].state = 'OCCUPIED'
     const groupChar = { type: 'GROUP' } as Char
-    const { rules } = evaluateAssignment(1, urinals, groupChar)
+    const { rules, scoreDelta } = evaluateAssignment(1, urinals, groupChar)
     const ids = rules.map(r => r.ruleId)
-    expect(ids).not.toContain('SAME_COLUMN_TABOO')
+    expect(ids).not.toContain('ONE_SIDE_OCCUPIED')
+    expect(ids).not.toContain('BOTH_SIDES_OCCUPIED')
+    expect(scoreDelta).toBe(0)
   })
 
-  it('GROUP: 隣に人がいない場合は通常通り NO_NEIGHBOR が適用される', () => {
+  it('GROUP: 両隣が埋まっていても負の段階を適用しない', () => {
+    urinals[0].state = 'OCCUPIED'
+    urinals[0].occupantId = 99
+    urinals[2].state = 'OCCUPIED'
+    urinals[2].occupantId = 100
+    urinals[1].state = 'OCCUPIED'
+    const groupChar = { type: 'GROUP' } as Char
+    const { rules, scoreDelta } = evaluateAssignment(1, urinals, groupChar)
+    expect(rules.map(r => r.ruleId)).toEqual([])
+    expect(scoreDelta).toBe(0)
+  })
+
+  it('GROUP: 端の便器では END_URINAL は適用され、負の段階だけ免除される', () => {
+    // 便器2 を占有、GROUP タイプで右端の便器3 に割当。
+    // END_URINAL(+10) は無条件に付き、ONE_SIDE_OCCUPIED(-5) は免除される。
+    urinals[2].state = 'OCCUPIED'
+    urinals[2].occupantId = 99
+    urinals[3].state = 'OCCUPIED'
+    const groupChar = { type: 'GROUP' } as Char
+    const { rules, scoreDelta } = evaluateAssignment(3, urinals, groupChar)
+    expect(rules.map(r => r.ruleId)).toEqual(['END_URINAL'])
+    expect(scoreDelta).toBe(10)
+  })
+
+  it('GROUP: 隣に人がいない場合は通常通り BOTH_SIDES_EMPTY が適用される', () => {
     urinals[1].state = 'OCCUPIED'
     const groupChar = { type: 'GROUP' } as Char
     const { rules } = evaluateAssignment(1, urinals, groupChar)
     const ids = rules.map(r => r.ruleId)
-    expect(ids).toContain('NO_NEIGHBOR')
-    expect(ids).not.toContain('SAME_COLUMN_TABOO')
+    expect(ids).toContain('BOTH_SIDES_EMPTY')
   })
 
-  it('DRUNK: 隣に人がいれば通常通り SAME_COLUMN_TABOO が適用される', () => {
+  it('DRUNK: 片方の隣に人がいれば通常通り ONE_SIDE_OCCUPIED が適用される', () => {
     // DRUNK は GROUP 免除対象外。
     urinals[0].state = 'OCCUPIED'
     urinals[0].occupantId = 99
@@ -425,16 +456,55 @@ describe('evaluateAssignment — スコアリングルール', () => {
     const drunkChar = { type: 'DRUNK' } as Char
     const { rules } = evaluateAssignment(1, urinals, drunkChar)
     const ids = rules.map(r => r.ruleId)
-    expect(ids).toContain('SAME_COLUMN_TABOO')
+    expect(ids).toContain('ONE_SIDE_OCCUPIED')
   })
 
-  it('char 省略時（undefined）は既存の SAME_COLUMN_TABOO 動作を維持', () => {
+  it('char 省略時（undefined）も3段階で判定する', () => {
     urinals[0].state = 'OCCUPIED'
     urinals[0].occupantId = 99
     urinals[1].state = 'OCCUPIED'
     const { rules } = evaluateAssignment(1, urinals)
     const ids = rules.map(r => r.ruleId)
-    expect(ids).toContain('SAME_COLUMN_TABOO')
+    expect(ids).toContain('ONE_SIDE_OCCUPIED')
+  })
+
+  it('全占有パターンのスイープ: 隣接スコアは占有数に対して単調で、段階値は +5 / -5 / -15', () => {
+    // 4台の全 2^4 占有パターン × 全ターゲットで、隣接ルールのスコアを占有数ごとに集める。
+    const tierByCount: Record<number, Set<number>> = {
+      0: new Set(),
+      1: new Set(),
+      2: new Set(),
+    }
+    const NEIGHBOR_RULES = [
+      'BOTH_SIDES_EMPTY',
+      'ONE_SIDE_OCCUPIED',
+      'BOTH_SIDES_OCCUPIED',
+    ]
+    for (let mask = 0; mask < 16; mask++) {
+      const us = createUrinals(640)
+      for (let i = 0; i < 4; i++) {
+        if (mask & (1 << i)) {
+          us[i].state = 'OCCUPIED'
+          us[i].occupantId = 100 + i
+        }
+      }
+      for (let target = 0; target < 4; target++) {
+        const occupiedCount = [target - 1, target + 1].filter(
+          n => n >= 0 && n < 4 && us[n].state === 'OCCUPIED'
+        ).length
+        const { rules } = evaluateAssignment(target, us)
+        const neighborRules = rules.filter(r =>
+          NEIGHBOR_RULES.includes(r.ruleId)
+        )
+        // 隣接ルールはちょうど1つだけ付く。
+        expect(neighborRules).toHaveLength(1)
+        tierByCount[occupiedCount].add(neighborRules[0].scoreDelta)
+      }
+    }
+    // 各占有数でスコアは一意: 0→+5、1→-5、2→-15。よって単調 (両方いない ≥ 片方 ≥ 両方いる)。
+    expect([...tierByCount[0]]).toEqual([5])
+    expect([...tierByCount[1]]).toEqual([-5])
+    expect([...tierByCount[2]]).toEqual([-15])
   })
 })
 
@@ -623,8 +693,8 @@ describe('グリッド移動 (#51)', () => {
     }
     expect(chars).toHaveLength(0)
     expect(urinals[2].state).toBe('EMPTY')
-    // 割当スコア (NO_NEIGHBOR +20) + 正常退室 (+1)。
-    expect(stats.score).toBe(21)
+    // 割当スコア (BOTH_SIDES_EMPTY +5) + 正常退室 (+1)。
+    expect(stats.score).toBe(6)
   })
 
   /** a をスポーンして待機列に入れ、続いて b をスポーンして列に入れる。 */

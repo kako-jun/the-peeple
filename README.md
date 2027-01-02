@@ -34,9 +34,9 @@
 | ルール            | 説明                         | 点数 |
 | ----------------- | ---------------------------- | ---- |
 | END_URINAL        | 端の便器を使用               | +10  |
-| NO_NEIGHBOR       | 完全孤立 (両隣に誰もいない)  | +20  |
-| SAME_COLUMN_TABOO | 直接隣に人がいる             | -15  |
-| FORCED_ADJACENT   | 両隣が埋まっていて選択肢なし | ±0   |
+| BOTH_SIDES_EMPTY  | 両隣が空いている             | +5   |
+| ONE_SIDE_OCCUPIED | 片方の隣に人がいる           | -5   |
+| BOTH_SIDES_OCCUPIED | 両隣に人がいる             | -15  |
 
 ### 客タイプ
 

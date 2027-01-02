@@ -1,5 +1,5 @@
 /**
- * 心理スコアリングルール (Issue #14)。
+ * 心理スコアリングルール (Issue #14、隣接3段階化は Issue #32)。
  *
  * 便器割当時にルールを判定し、スコア加算と AppliedRule 記録を返す。
  */
@@ -15,29 +15,23 @@ const RULES: Record<
     description: '端の便器を選んだ: +10',
     shortLabel: '端の便器',
   },
-  /**
-   * @future 便器5台以上構成（Issue #32）で有効化予定。
-   * 現在の4台構成では到達不能（SAME_COLUMN_TABOO が先に評価されるため）。
-   */
-  NEIGHBOR_EMPTY: {
+  // 隣接スコア3段階 (#32): 直接隣 (distance=1) の両隣の占有数で決まる。
+  // 両方いる = 旧タブー値 -15、両方いない = 旧 NEIGHBOR_EMPTY 値 +5 を維持し、
+  // 片方はその中間 -5（等間隔）。存在しない隣（端の便器）は空きとして数える。
+  BOTH_SIDES_EMPTY: {
     score: 5,
-    description: '隣を1つ空けて使用: +5',
-    shortLabel: '隣を1つ空け',
+    description: '両隣が空いている: +5',
+    shortLabel: '両隣なし',
   },
-  NO_NEIGHBOR: {
-    score: 20,
-    description: '完全に隣がいない状態: +20',
-    shortLabel: '完全に隣なし',
+  ONE_SIDE_OCCUPIED: {
+    score: -5,
+    description: '片方の隣に人がいる: -5',
+    shortLabel: '片隣に人',
   },
-  SAME_COLUMN_TABOO: {
+  BOTH_SIDES_OCCUPIED: {
     score: -15,
-    description: '隣に人がいる状態に誘導: -15',
-    shortLabel: '直接隣接',
-  },
-  FORCED_ADJACENT: {
-    score: 0,
-    description: '選択肢なし (隣接は仕方ない): ±0',
-    shortLabel: '選択肢なし',
+    description: '両隣に人がいる: -15',
+    shortLabel: '両隣に人',
   },
 }
 
@@ -46,7 +40,7 @@ const RULES: Record<
  *
  * @param urinalId  割り当てる便器 ID
  * @param urinals   全便器リスト
- * @param char      割り当てるキャラクター（省略可）。GROUP タイプ時は隣接ペナルティを免除。
+ * @param char      割り当てるキャラクター（省略可）。GROUP タイプ時は隣接ペナルティ（負の段階）を免除。
  * @returns { scoreDelta, rules }
  */
 export function evaluateAssignment(
@@ -60,7 +54,7 @@ export function evaluateAssignment(
   const target = urinals.find(u => u.id === urinalId)
   if (!target) return { scoreDelta: 0, rules: [] }
 
-  // 隣接便器 (左右1つ) を取得。
+  // 隣接便器 (左右1つ) を取得。存在しない側は空きとして扱う。
   const left = urinals.find(u => u.id === urinalId - 1)
   const right = urinals.find(u => u.id === urinalId + 1)
   const leftOccupied = left?.state === 'OCCUPIED'
@@ -76,32 +70,20 @@ export function evaluateAssignment(
     total += r.scoreDelta
   }
 
-  // 強制隣接判定: 両隣が全部埋まっている場合はペナルティなし。
-  const forcedAdjacent = hasLeft && leftOccupied && hasRight && rightOccupied
-  if (forcedAdjacent) {
-    const r = applyRule('FORCED_ADJACENT', urinalId)
+  // 隣接スコア3段階 (#32): 占有されている直接隣の数で決まる。
+  // 0 = 両方いない (+5) / 1 = 片方いる (-5) / 2 = 両方いる (-15)。
+  // GROUP タイプは団体客なので負の段階を免除する（正の段階は適用する）。
+  const occupiedCount = (leftOccupied ? 1 : 0) + (rightOccupied ? 1 : 0)
+  const neighborRule: RuleId =
+    occupiedCount === 0
+      ? 'BOTH_SIDES_EMPTY'
+      : occupiedCount === 1
+        ? 'ONE_SIDE_OCCUPIED'
+        : 'BOTH_SIDES_OCCUPIED'
+  if (occupiedCount === 0 || char?.type !== 'GROUP') {
+    const r = applyRule(neighborRule, urinalId)
     applied.push(r)
     total += r.scoreDelta
-    return { scoreDelta: total, rules: applied }
-  }
-
-  // 隣が誰もいない状態。
-  const noNeighbor = !leftOccupied && !rightOccupied
-  if (noNeighbor) {
-    const r = applyRule('NO_NEIGHBOR', urinalId)
-    applied.push(r)
-    total += r.scoreDelta
-  } else {
-    // 直接隣（distance=1）に人がいる = タブー。
-    // NEIGHBOR_EMPTY は「1つ空けた (distance ≥ 2)」が理想だが
-    // 4台構成では両隣が必ず distance=1 のため適用対象なし。
-    // 直接隣接ペナルティとして SAME_COLUMN_TABOO を適用する。
-    // ただし GROUP タイプは団体客なので隣接ペナルティを免除する。
-    if (char?.type !== 'GROUP') {
-      const r = applyRule('SAME_COLUMN_TABOO', urinalId)
-      applied.push(r)
-      total += r.scoreDelta
-    }
   }
 
   return { scoreDelta: total, rules: applied }
