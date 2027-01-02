@@ -114,10 +114,10 @@ export interface Char {
 /** ルール ID。 */
 export type RuleId =
   | 'END_URINAL' // 端の便器を使用 (+)
-  | 'NEIGHBOR_EMPTY' // 隣を1つ空けた (+)
-  | 'NO_NEIGHBOR' // 隣が全員いない状態 (++)
-  | 'SAME_COLUMN_TABOO' // 隣に人がいる (-)
-  | 'FORCED_ADJACENT' // 両隣が埋まっていて選択肢なし (+-0: ペナルティなし)
+  // 隣接スコア3段階 (#32): 直接隣の両隣の占有数で決まる
+  | 'BOTH_SIDES_EMPTY' // 両隣が空いている (+)
+  | 'ONE_SIDE_OCCUPIED' // 片方の隣に人がいる (-)
+  | 'BOTH_SIDES_OCCUPIED' // 両隣に人がいる (--)
 
 /** 適用されたルールの記録。 */
 export interface AppliedRule {
