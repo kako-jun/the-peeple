@@ -428,6 +428,18 @@ describe('evaluateAssignment — スコアリングルール', () => {
     expect(scoreDelta).toBe(0)
   })
 
+  it('GROUP: 端の便器では END_URINAL は適用され、負の段階だけ免除される', () => {
+    // 便器2 を占有、GROUP タイプで右端の便器3 に割当。
+    // END_URINAL(+10) は無条件に付き、ONE_SIDE_OCCUPIED(-5) は免除される。
+    urinals[2].state = 'OCCUPIED'
+    urinals[2].occupantId = 99
+    urinals[3].state = 'OCCUPIED'
+    const groupChar = { type: 'GROUP' } as Char
+    const { rules, scoreDelta } = evaluateAssignment(3, urinals, groupChar)
+    expect(rules.map(r => r.ruleId)).toEqual(['END_URINAL'])
+    expect(scoreDelta).toBe(10)
+  })
+
   it('GROUP: 隣に人がいない場合は通常通り BOTH_SIDES_EMPTY が適用される', () => {
     urinals[1].state = 'OCCUPIED'
     const groupChar = { type: 'GROUP' } as Char
